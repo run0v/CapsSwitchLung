@@ -168,6 +168,7 @@ PowerToys первоначально был подозреваемым, поск
 - `CapsSwitchLung/assets/flags/LICENSE.flag-icons.txt` — текст лицензии коллекции флагов;
 - `CapsSwitchLung/target` — сборочные артефакты Cargo;
 - `CapsSwitchLung.exe` — нативный собранный помощник;
+- `.forgejo/workflows/release.yml` — кросс-компиляция Windows EXE по тегу на Docker Forgejo Runner и публикация в GitHub Releases;
 - `RESEARCH.md` — этот отчёт.
 
 Сборка из общего рабочего каталога:
@@ -238,6 +239,40 @@ CapsSwitchLung = "C:\Users\dar\Desktop\caps\CapsSwitchLung.exe"
 
 Для RustDesk выбрать **«Источник ввода 2»**.
 
+## Публикация через GitHub Releases
+
+Push Mirror копирует исходники, ветки и теги из Forgejo в GitHub, но не создаёт релизы. Публикацию выполняет `.forgejo/workflows/release.yml` на Docker Forgejo Runner с меткой `docker` в Linux-контейнере `rust:1.99.1-bookworm`.
+
+Перед первым запуском в настройках Actions репозитория Forgejo необходимо задать:
+
+- переменную `RELEASE_REPOSITORY` — имя GitHub-репозитория в формате `OWNER/REPOSITORY`;
+- секрет `GITHUB_RELEASE_TOKEN` — GitHub fine-grained token с доступом только к этому репозиторию и разрешением **Contents: Read and write**. Токен из настроек Push Mirror в workflow не передаётся автоматически. Разрешение **Workflows** не требуется, поскольку файл `.github/workflows` не используется.
+
+Runner должен иметь доступ к Docker Hub и GitHub для загрузки образа, Actions и обращения к GitHub API. Workflow устанавливает MinGW, `curl` и `jq`, добавляет Rust target `x86_64-pc-windows-gnu` и кросс-компилирует Windows EXE из Linux с `--locked`. Затем проверяется соответствие тега версии из `CapsSwitchLung/Cargo.toml` и публикуется обычный, не draft и не prerelease, GitHub Release. Повторный запуск для того же тега заменяет одноимённые опубликованные файлы. Отдельный Windows Runner и PowerShell не требуются.
+
+Для первого релиза текущей версии после отправки workflow в Forgejo:
+
+```powershell
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+Здесь `origin` должен указывать на основной Forgejo-репозиторий. Для следующих версий сначала нужно обновить `version` в `Cargo.toml`, выполнить обычную Cargo-сборку для обновления `Cargo.lock`, зафиксировать изменения и использовать одноимённый тег, например `v1.1.0`.
+
+В релиз загружаются:
+
+- `CapsSwitchLung.exe`;
+- `CapsSwitchLung.exe.sha256` — SHA-256 вместе с именем EXE.
+
+После публикации стабильные URL последних версий:
+
+```text
+https://github.com/OWNER/REPOSITORY/releases/latest/download/CapsSwitchLung.exe
+https://github.com/OWNER/REPOSITORY/releases/latest/download/CapsSwitchLung.exe.sha256
+```
+
+Этот этап настраивает только сборку и публикацию. Проверка новых версий, скачивание и замена EXE самим приложением пока не реализованы.
+
 ## Проверенные сценарии
 
 ### Ранее выполненные ручные проверки
@@ -298,6 +333,13 @@ CapsSwitchLung = "C:\Users\dar\Desktop\caps\CapsSwitchLung.exe"
 - В реальных окнах через Win32-сообщения проверены крайние позиции бегунка и обновление предпросмотра: 50% и 200% при DPI 96 дают флаги 12×9 и 48×36. Сохранение 200% подтверждено в реестре, после проверок восстановлены размер 100%, постоянный режим и 700 мс.
 - Через injected `SendInput` выполнены переключения F13 и получены видимые RU/US popup без подложки и рамки. При 200% и DPI 96 popup имеет размер 48×36; снимки одинакового RU-флага в предпросмотре и popup совпали попиксельно через `PrintWindow`.
 - Корневой `CapsSwitchLung.exe` заменён release-файлом и совпадает с ним по SHA-256 `0d663a361610f0229d6be1677e9d8904e4915f2cafc3665444908a60e48a73cb`; размер — 283 136 байтов. Итоговый EXE запущен и остаётся работать. Переход между мониторами с разным DPI, RDP и RustDesk в этой проверке не тестировались.
+
+### Настройка публикации 08.12.2026
+
+- Добавлен `.forgejo/workflows/release.yml` для кросс-компиляции Windows EXE в Docker и публикации `CapsSwitchLung.exe` с SHA-256 в GitHub Releases по тегу `v*`.
+- YAML успешно разобран через PyYAML, Bash-сценарий — через `bash -n`. Сценарии создания нового релиза и повторной публикации существующего проверены с имитированными ответами GitHub API; реальные запросы к GitHub API не выполнялись.
+- Локальные `cargo check --locked --target x86_64-pc-windows-gnu` и аналогичная release-сборка завершились успешно.
+- Реальный запуск на Forgejo Runner и публикация в GitHub ещё не проверены: требуются переменная и секрет, отправка workflow и push релизного тега.
 
 ## Откат
 

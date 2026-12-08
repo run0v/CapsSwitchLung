@@ -10,6 +10,7 @@
 
 С 07.12.2026 реализация разделена на прикладные модули и низкоуровневый `winapi`. Точка входа минимальна, координация находится в `app.rs`.
 
+- `.forgejo/workflows/release.yml` — кросс-компиляция Windows EXE по Git-тегу на Docker Runner и публикация EXE с SHA-256 в GitHub Releases.
 - `CapsSwitchLung/src/main.rs` — подключение модулей и вызов `app::run()`; назначение остальных исходников описано ниже.
 - `CapsSwitchLung/Cargo.toml` и `CapsSwitchLung/Cargo.lock` — конфигурация Rust-проекта.
 - `CapsSwitchLung/build.rs` — растеризация русского и американского SVG через `resvg`, RLE-кодирование и проверка распаковки при сборке.

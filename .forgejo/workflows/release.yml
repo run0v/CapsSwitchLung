@@ -1,0 +1,132 @@
+name: Publish GitHub release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  release:
+    runs-on: docker
+    container:
+      image: rust:1.99.1-bookworm
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Windows cross-compilation tools
+        shell: bash
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl gcc-mingw-w64-x86-64 jq
+          rustup target add x86_64-pc-windows-gnu
+
+      - name: Build Windows release executable
+        shell: bash
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
+        run: cargo build --release --locked --target x86_64-pc-windows-gnu --manifest-path CapsSwitchLung/Cargo.toml
+
+      - name: Publish GitHub release
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_COMMIT: ${{ github.sha }}
+          RELEASE_REPOSITORY: ${{ vars.RELEASE_REPOSITORY }}
+          GITHUB_RELEASE_TOKEN: ${{ secrets.GITHUB_RELEASE_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${RELEASE_REPOSITORY:?Set the RELEASE_REPOSITORY Actions variable to owner/repository.}"
+          : "${GITHUB_RELEASE_TOKEN:?Set the GITHUB_RELEASE_TOKEN Actions secret.}"
+
+          version="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' CapsSwitchLung/Cargo.toml | head -n 1)"
+          if [[ -z "$version" ]]; then
+            echo "Cannot read the package version from Cargo.toml." >&2
+            exit 1
+          fi
+          expected_tag="v${version}"
+          if [[ "$RELEASE_TAG" != "$expected_tag" ]]; then
+            echo "Tag ${RELEASE_TAG} does not match Cargo.toml; expected ${expected_tag}." >&2
+            exit 1
+          fi
+
+          exe_path="CapsSwitchLung/target/x86_64-pc-windows-gnu/release/capsswitchlung.exe"
+          work_dir="$(mktemp -d)"
+          trap 'rm -rf "$work_dir"' EXIT
+          hash_path="${work_dir}/CapsSwitchLung.exe.sha256"
+          exe_hash="$(sha256sum "$exe_path")"
+          printf '%s  CapsSwitchLung.exe\n' "${exe_hash%% *}" > "$hash_path"
+
+          headers=(
+            -H "Authorization: Bearer ${GITHUB_RELEASE_TOKEN}"
+            -H "Accept: application/vnd.github+json"
+            -H "X-GitHub-Api-Version: 2022-11-28"
+            -H "User-Agent: CapsSwitchLung-Forgejo-Release"
+          )
+          releases_uri="https://api.github.com/repos/${RELEASE_REPOSITORY}/releases"
+          release_body="$(jq -n \
+            --arg tag "$RELEASE_TAG" \
+            --arg commit "$RELEASE_COMMIT" \
+            '{
+              tag_name: $tag,
+              target_commitish: $commit,
+              name: "CapsSwitchLung \($tag)",
+              body: "Автоматическая сборка Forgejo Runner.",
+              draft: false,
+              prerelease: false
+            }')"
+
+          response_path="${work_dir}/release-response.json"
+          status="$(curl --silent --show-error --output "$response_path" --write-out '%{http_code}' \
+            "${headers[@]}" "${releases_uri}/tags/${RELEASE_TAG}")"
+          case "$status" in
+            200)
+              release="$(cat "$response_path")"
+              ;;
+            404)
+              release=""
+              ;;
+            *)
+              cat "$response_path" >&2
+              exit 1
+              ;;
+          esac
+
+          if [[ -z "$release" ]]; then
+            release="$(curl --fail-with-body --silent --show-error \
+              "${headers[@]}" \
+              -H 'Content-Type: application/json; charset=utf-8' \
+              --request POST \
+              --data "$release_body" \
+              "$releases_uri")"
+          else
+            while read -r asset_id; do
+              curl --fail-with-body --silent --show-error \
+                "${headers[@]}" \
+                --request DELETE \
+                "${releases_uri}/assets/${asset_id}"
+            done < <(jq -r '.assets[] | select(.name == "CapsSwitchLung.exe" or .name == "CapsSwitchLung.exe.sha256") | .id' <<< "$release")
+
+            release="$(curl --fail-with-body --silent --show-error \
+              "${headers[@]}" \
+              -H 'Content-Type: application/json; charset=utf-8' \
+              --request PATCH \
+              --data "$release_body" \
+              "${releases_uri}/$(jq -r '.id' <<< "$release")")"
+          fi
+
+          release_id="$(jq -r '.id' <<< "$release")"
+          upload_asset() {
+            local asset_name="$1"
+            local file_path="$2"
+            curl --fail-with-body --silent --show-error \
+              "${headers[@]}" \
+              -H 'Content-Type: application/octet-stream' \
+              --data-binary "@${file_path}" \
+              "https://uploads.github.com/repos/${RELEASE_REPOSITORY}/releases/${release_id}/assets?name=${asset_name}" \
+              | jq -r '.browser_download_url'
+          }
+
+          upload_asset "CapsSwitchLung.exe" "$exe_path"
+          upload_asset "CapsSwitchLung.exe.sha256" "$hash_path"
+          printf 'Published %s\n' "$(jq -r '.html_url' <<< "$release")"
