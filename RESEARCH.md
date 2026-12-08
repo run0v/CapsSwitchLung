@@ -248,7 +248,7 @@ Push Mirror копирует исходники, ветки и теги из For
 - переменную `RELEASE_REPOSITORY` — имя GitHub-репозитория в формате `OWNER/REPOSITORY`;
 - секрет `GITHUB_RELEASE_TOKEN` — GitHub fine-grained token с доступом только к этому репозиторию и разрешением **Contents: Read and write**. Токен из настроек Push Mirror в workflow не передаётся автоматически. Разрешение **Workflows** не требуется, поскольку файл `.github/workflows` не используется.
 
-Runner должен иметь доступ к Docker Hub и GitHub для загрузки образа, Actions и обращения к GitHub API. Workflow устанавливает MinGW, `curl` и `jq`, добавляет Rust target `x86_64-pc-windows-gnu` и кросс-компилирует Windows EXE из Linux с `--locked`. Затем проверяется соответствие тега версии из `CapsSwitchLung/Cargo.toml` и публикуется обычный, не draft и не prerelease, GitHub Release. Повторный запуск для того же тега заменяет одноимённые опубликованные файлы. Отдельный Windows Runner и PowerShell не требуются.
+Runner должен иметь доступ к Docker Hub и GitHub для загрузки образа и обращения к GitHub API. Workflow устанавливает MinGW, `curl` и `jq`, добавляет Rust target `x86_64-pc-windows-gnu` и кросс-компилирует Windows EXE из Linux с `--locked`. Затем проверяется соответствие тега версии из `CapsSwitchLung/Cargo.toml` и публикуется обычный, не draft и не prerelease, GitHub Release. Повторный запуск для того же тега заменяет одноимённые опубликованные файлы. Отдельный Windows Runner и PowerShell не требуются.
 
 Для первого релиза текущей версии после отправки workflow в Forgejo:
 
@@ -339,7 +339,8 @@ https://github.com/OWNER/REPOSITORY/releases/latest/download/CapsSwitchLung.exe.
 - Добавлен `.forgejo/workflows/release.yml` для кросс-компиляции Windows EXE в Docker и публикации `CapsSwitchLung.exe` с SHA-256 в GitHub Releases по тегу `v*`.
 - YAML успешно разобран через PyYAML, Bash-сценарий — через `bash -n`. Сценарии создания нового релиза и повторной публикации существующего проверены с имитированными ответами GitHub API; реальные запросы к GitHub API не выполнялись.
 - Локальные `cargo check --locked --target x86_64-pc-windows-gnu` и аналогичная release-сборка завершились успешно.
-- Реальный запуск на Forgejo Runner и публикация в GitHub ещё не проверены: требуются переменная и секрет, отправка workflow и push релизного тега.
+- Первый запуск Forgejo Run #59 остановился до сборки: `actions/checkout@v4` не нашёл `node` в образе Rust. Checkout заменён на прямые `git fetch` и `git checkout`, не требующие Node.
+- Публикация в GitHub ещё не проверена.
 
 ## Откат
 

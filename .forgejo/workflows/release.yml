@@ -12,7 +12,15 @@ jobs:
       image: rust:1.99.1-bookworm
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        shell: bash
+        env:
+          RELEASE_COMMIT: ${{ github.sha }}
+          REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}.git
+        run: |
+          git init .
+          git remote add origin "$REPOSITORY_URL"
+          git fetch --depth 1 origin "$RELEASE_COMMIT"
+          git checkout --detach FETCH_HEAD
 
       - name: Install Windows cross-compilation tools
         shell: bash
