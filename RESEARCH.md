@@ -246,7 +246,7 @@ Push Mirror копирует исходники, ветки и теги из For
 Перед первым запуском в настройках Actions репозитория Forgejo необходимо задать:
 
 - переменную `RELEASE_REPOSITORY` — имя GitHub-репозитория в формате `OWNER/REPOSITORY`;
-- секрет `GITHUB_RELEASE_TOKEN` — GitHub fine-grained token с доступом только к этому репозиторию и разрешением **Contents: Read and write**. Токен из настроек Push Mirror в workflow не передаётся автоматически. Разрешение **Workflows** не требуется, поскольку файл `.github/workflows` не используется.
+- секрет `GH_RELEASE_TOKEN` — GitHub fine-grained token с доступом только к этому репозиторию и разрешением **Contents: Read and write**. Токен из настроек Push Mirror в workflow не передаётся автоматически. Разрешение **Workflows** не требуется, поскольку файл `.github/workflows` не используется.
 
 Runner должен иметь доступ к Docker Hub и GitHub для загрузки образа и обращения к GitHub API. Workflow устанавливает MinGW, `curl` и `jq`, добавляет Rust target `x86_64-pc-windows-gnu` и кросс-компилирует Windows EXE из Linux с `--locked`. Затем проверяется соответствие тега версии из `CapsSwitchLung/Cargo.toml` и публикуется обычный, не draft и не prerelease, GitHub Release. Повторный запуск для того же тега заменяет одноимённые опубликованные файлы. Отдельный Windows Runner и PowerShell не требуются.
 
@@ -338,8 +338,9 @@ https://github.com/OWNER/REPOSITORY/releases/latest/download/CapsSwitchLung.exe.
 
 - Добавлен `.forgejo/workflows/release.yml` для кросс-компиляции Windows EXE в Docker и публикации `CapsSwitchLung.exe` с SHA-256 в GitHub Releases по тегу `v*`.
 - YAML успешно разобран через PyYAML, Bash-сценарий — через `bash -n`. Сценарии создания нового релиза и повторной публикации существующего проверены с имитированными ответами GitHub API; реальные запросы к GitHub API не выполнялись.
-- Локальные `cargo check --locked --target x86_64-pc-windows-gnu` и аналогичная release-сборка завершились успешно.
+- Локальные `cargo check --locked --target x86_64-pc-windows-gnu` и аналогичная release-сборка завершились успешно. Точная сборка в изолированном контейнере `rust:1.99.1-bookworm` с MinGW также прошла; release-профиль собран за 17,53 с после установки зависимостей.
 - Первый запуск Forgejo Run #59 остановился до сборки: `actions/checkout@v4` не нашёл `node` в образе Rust. Checkout заменён на прямые `git fetch` и `git checkout`, не требующие Node.
+- В Run #60 Windows EXE успешно собран за 21 мин 37 с, но публикация остановилась сначала из-за отсутствующей переменной `RELEASE_REPOSITORY`, затем из-за секрета. Forgejo запрещает имена секретов с префиксом `GITHUB_`, поэтому используется `GH_RELEASE_TOKEN`.
 - Публикация в GitHub ещё не проверена.
 
 ## Откат
